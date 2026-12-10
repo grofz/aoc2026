@@ -1,6 +1,8 @@
   module day2604_mod
     use parse_mod, only : string_t, read_strings
     implicit none
+    private
+    public day2604
 
     character(len=*), parameter :: LIST_OF_COLOURS = 'roygbv'
 
@@ -15,98 +17,71 @@
 
       lines = read_strings(file)
       ans1 = 0
-      huge_barcode = ''
       do i=1, size(lines)
-        print *, lines(i)%str, validate_barcode(lines(i)%str, 'r')
         call find_instruction(lines(i)%str, instruction)
-        print *, '... ',instruction
         ans1 = ans1 + len(instruction)
-        huge_barcode = huge_barcode // lines(i)%str
       end do
-
       print '("04 Part 1: ",i0,l2)', ans1, ans1==7979
 
-      huge_barcode = 'rro???g?g?????r???????g???yy?v?o???vb?g???y??v?or????r?o????????r??v?r'
-      print *, huge_barcode
+      ! Part 2
+      block ! join all lines
+        integer :: n, j
+        n = 0
+        do i=1, size(lines)
+          n = n + len_trim(lines(i)%str)
+        end do
+        allocate(character(len=n) :: huge_barcode)
+        j = 0
+        do i=1, size(lines)
+          huge_barcode(j+1:j+len_trim(lines(i)%str)) = trim(lines(i)%str)
+          j = j+len_trim(lines(i)%str)
+        end do
+      end block
       call find_instruction(huge_barcode, instruction)
       ans2 = len(instruction)
-      print '("04 Part 2: ",i0,l2)', ans2, ans2==7979
-
-
+      print '("04 Part 2: ",i0,l2)', ans2, ans2==1724
     end subroutine day2604
 
 
     subroutine find_instruction(barcode, instruction)
       character(len=*), intent(in) :: barcode
-      character(len=:), allocatable :: instruction
+      character(len=:), intent(out), allocatable :: instruction
 
-      integer :: ninstr, i, j
-      integer, allocatable :: flags(:)
+      integer :: nlen, i, j
+      logical :: colour_set, is_valid
 
-      if (allocated(instruction)) deallocate(instruction)
-
-      if (scan(barcode, LIST_OF_COLOURS) == 0) then
-        instruction = 'r' ! any instruction is ok
-        return
-      end if
-
-      MAINLOOP: do ninstr=1, len_trim(barcode)
-        if (allocated(flags)) deallocate(flags)
-print *, 'loop ',ninstr,' out of ',len_trim(barcode)
-
-        allocate(flags(ninstr), source=get_next_flag(barcode,0))
-        allocate(character(len=ninstr) :: instruction)
-        do i=1, ninstr
-          instruction(i:i) = LIST_OF_COLOURS(flags(i):flags(i))
-        end do
-        ! test all variations of the length "ninstr" until valid code found
-        do
- print *,'testing ',instruction,' on ',barcode
- print *,' ... with result ',validate_barcode(barcode, instruction)
-          if (validate_barcode(barcode, instruction) == 0 ) exit MAINLOOP
-          NEXTLOOP: do i=1, ninstr
-            j = get_next_flag(barcode, flags(i))
-            if (j /= 0) then
-              flags(i) = flags(i) + 1
-              exit NEXTLOOP
-            else
-              flags(i) = get_next_flag(barcode, 0)
+      do nlen=1, len_trim(barcode)
+        ! try construct instruction of the length "nlen"
+        if (allocated(instruction)) deallocate(instruction)
+        allocate(character(len=nlen) :: instruction)
+        do i=1, nlen ! set and verify the i-th character of the instruction
+          colour_set = .false.
+          is_valid = .true.
+          j = i
+          do
+            if (barcode(j:j)/='?') then ! all ? may be ignored
+              if (.not. colour_set) then
+                instruction(i:i) = barcode(j:j)
+                colour_set = .true.
+              else if (instruction(i:i) /= barcode(j:j)) then
+                is_valid = .false.
+                exit
+              end if
             end if
-          end do NEXTLOOP
-          if (i==ninstr+1) then
-            deallocate(instruction)
-            cycle MAINLOOP
-          end if
-
-          do i=1, ninstr
-            instruction(i:i) = LIST_OF_COLOURS(flags(i):flags(i))
+            j = j + nlen
+            if (j > len_trim(barcode)) exit
           end do
+          ! set anything if only "?" encountered
+          if (.not. colour_set) instruction(i:i) = 'r'
+          if (.not. is_valid) exit
         end do
-      end do MAINLOOP
-
-      if (.not. allocated(instruction)) error stop 'instruction not found'
-
-
-    end subroutine find_instruction
-
-
-    pure integer function get_next_flag(barcode, flag)
-      character(len=*), intent(in) :: barcode
-      integer, intent(in) :: flag
-
-      integer :: i
-
-      do i=flag+1, len(LIST_OF_COLOURS)
-        if (scan(barcode, LIST_OF_COLOURS(i:i)) /= 0) exit
+        ! instruction seems valid, no more searching
+        if (is_valid) exit
       end do
-      if (i == len(LIST_OF_COLOURS)+1) then
-        get_next_flag = 0
-      else
-        get_next_flag = i
-      end if
-    end function
-
-
+      if (.not. is_valid) error stop 'instruction not found'
+      if (validate_barcode(barcode, instruction)/= 0) &
+        error stop 'algorithm did not produce valid instruction'
+    end subroutine find_instruction
 
 
     pure function validate_barcode(barcode, instruction) result(fail_pos)
