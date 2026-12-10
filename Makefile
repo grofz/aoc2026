@@ -1,8 +1,8 @@
 # compiler, linker and flags
 ffcommon = -Wall -pedantic -std=f2018 -Wextra -Wno-compare-reals -fdefault-real-8 -fdefault-double-8 -cpp -fmax-errors=5
 
-cc = gfortran $(ffcommon) -march=native -O3 -Ofast
-#cc = gfortran $(ffcommon) -g -fcheck=all -ffpe-trap=invalid,zero,overflow -DDEBUG
+#cc = gfortran $(ffcommon) -march=native -O3 -Ofast
+cc = gfortran $(ffcommon) -g -fcheck=all -ffpe-trap=invalid,zero,overflow -DDEBUG
 
 # for profiling
 #cc = gfortran $(ffcommon) -g -ggdb -pg
@@ -17,8 +17,10 @@ vpath %.o $(dir)
 
 modobjects = \
              $(dir)/day2601.o \
-						 $(dir)/parse.o \
-						 $(dir)/pqueue.o
+             $(dir)/day2602.o \
+             $(dir)/day2603.o \
+	     $(dir)/parse.o \
+	     $(dir)/pqueue.o
 
 main1 = main.o
 
