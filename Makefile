@@ -20,6 +20,8 @@ modobjects = \
              $(dir)/day2602.o \
              $(dir)/day2603.o \
              $(dir)/day2604.o \
+             $(dir)/day2605.o \
+             $(dir)/day2606.o \
 	     $(dir)/parse.o \
 	     $(dir)/pqueue.o
 
@@ -38,10 +40,14 @@ else
     exe = aoc.x
 endif
 
+ldir = ./graphlib
+libs = graph
+idir = ./graphlib/include
+
 
 # default goal and dependencies
 $(exe) : $(modobjects) Makefile $(main1) $(norobjects)
-	$(cc) -o $@ $(modobjects) $(main1) $(norobjects)
+	$(cc) -o $@ $(modobjects) $(main1) $(norobjects) -L$(ldir) -l$(libs)
 #	$(cc) -L$(ldir) -o $@ $(modobjects) $(main1) $(norobjects) $(libs)
 
 $(modules) $(allobjects) : Makefile
@@ -54,7 +60,7 @@ $(dir)/day2601.o : $(dir)/pqueue.o
 
 #.f.o:
 %.o : %.f90
-	$(cc) -c $< -o $@
+	$(cc) -I$(idir) -c $< -o $@
 
 # one phoney target
 clean :

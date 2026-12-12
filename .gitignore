@@ -1,5 +1,6 @@
 *.o
 *.mod
+*.smod
 *.exe
 *.x
 inp
