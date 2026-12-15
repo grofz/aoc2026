@@ -1,207 +1,316 @@
 module day2607_mod
+  use iso_fortran_env, only : I8 => int64
   use parse_mod, only : string_t, read_strings, split
   implicit none
 
-  integer, parameter :: TYPE_XY=0, TYPE_REL_TO_POINT=1, TYPE_MIDDLE=2, TYPE_USELESS=-1
+  integer, parameter :: TYPE_2P_RELATIVE=1, TYPE_3P_MIDDLE=2
+  integer(I8), parameter :: ARITHMFAC = 2_8**3
 
   type node_t
     logical :: xy_known = .false.
-    integer :: xy(2), delta_xy(2)
-    integer :: ids(2) = 0
-    integer :: type=-2
-    integer :: myid
+    integer(I8) :: xy(2)
     type(string_t) :: name
   end type node_t
+
+  type instruction_t
+    integer :: type
+    logical :: used = .false.
+    integer(I8) :: delta_xy(2) ! xyB = xyA + delta_xy
+    integer :: ids(3) = 0
+    integer :: lineno
+  end type instruction_t
+
 
 contains
   subroutine day2607(file)
     character(len=*), intent(in) :: file
 
-    type(string_t), allocatable :: lines(:), names(:)
+    type(string_t), allocatable :: lines(:)
     type(node_t), allocatable :: nodes(:)
-    character(len=11) :: ans1
-    integer :: shovel_id, fid, i, bigx_id
+    type(instruction_t), allocatable :: instructions(:)
+    character(len=11) :: ans1, ans2
+    integer :: shovel_id, i, bigx_id, j
 
     lines = read_strings(file)
-    names = read_names(lines)
-    nodes = read_nodes(lines, names)
-print *, 'nodes read ', size(nodes)
-    shovel_id = name2id('SHOVEL', names)
-!   bigx_id = name2id('X', names)
-    bigx_id = 0
+    nodes = read_nodes(lines)
+    instructions = read_instructions(lines, nodes)
+print *, 'lines / nodes / instructions ', size(lines), size(nodes), size(instructions)
+    shovel_id = name2id('SHOVEL', nodes)
+    bigx_id = name2id('X', nodes)
 print *, 'shovel and X are   ', shovel_id, bigx_id
-    call obtain_positions(shovel_id, nodes)
+    do
+print *, 'unknown positions ',count(.not. nodes%xy_known)
+print *, 'actibe instructions ',count(.not. instructions%used)
+      call improve_positions(instructions, nodes, i)
+print *, 'improved ',i
+      if (i==0) exit
+    end do
 print *, 'shovel is at  ', nodes(shovel_id)%xy, nodes(shovel_id)%xy_known
+print *, 'X is at  ', nodes(bigx_id)%xy, nodes(bigx_id)%xy_known
     if (nodes(shovel_id)%xy_known) then
-      write(ans1,'(i0,",",i0)') nodes(shovel_id)%xy
+      if (any(mod(nodes(shovel_id)%xy,ARITHMFAC)/=0)) print *, 'result not int position'
+      write(ans1,'(i0,",",i0)') nodes(shovel_id)%xy/ARITHMFAC
     else
       ans1 = 'error'
     end if
+    if (nodes(bigx_id)%xy_known) then
+      if (any(mod(nodes(bigx_id)%xy,ARITHMFAC)/=0)) print *, 'result not int position'
+      write(ans2,'(i0,",",i0)') nodes(bigx_id)%xy/ARITHMFAC
+    else
+      ans2 = 'error'
+    end if
 
-    ! Part 2
-    print *, count(nodes%xy_known), count(.not. nodes%xy_known), count(nodes%type==TYPE_USELESS)
-    do i=1,size(nodes)
-      if (nodes(i)%type /= TYPE_USELESS) &
-        call obtain_positions(i, nodes)
-    end do
-    print *, count(nodes%xy_known), count(.not. nodes%xy_known), count(nodes%type==TYPE_USELESS)
-
-    open(newunit=fid,file='day7.dat',status='replace')
+   !do i=1, size(instructions)
+   !  if (.not. instructions(i)%used) call print_instruction(instructions(i),nodes)
+   !end do
     do i=1, size(nodes)
-      if (nodes(i)%xy_known) write(fid,*) nodes(i)%xy, nodes(i)%name%str
+      if (nodes(i)%xy_known) cycle
+      print *, nodes(i)%name%str
+      do j=1, size(instructions)
+        if (instructions(j)%used) cycle
+        if (any(instructions(j)%ids==i)) then
+            call print_instruction(instructions(j),nodes)
+            print *, lines(instructions(j)%lineno)%str
+        end if
+      end do
+      print *
     end do
-    close(fid)
 
     print '("07 Part 1: ",a,l2)',ans1, ans1=='11165,19104'
+    print '("07 Part 2: ",a,l2)',ans2, ans2=='11165,19104'
   end subroutine day2607
 
 
-  recursive subroutine obtain_positions(myid, nodes)
-    integer, intent(in) :: myid
+  subroutine improve_positions(instructions, nodes, improved)
+    type(instruction_t), intent(inout) :: instructions(:)
     type(node_t), intent(inout) :: nodes(:)
+    integer, intent(out) :: improved
 
-    integer :: next_id(2)
+    integer :: i, unknown
+    logical :: flags(3)
 
-!print *, 'in node ',nodes(myid)%name%str, nodes(myid)%xy_known, nodes(myid)%type
-    if (nodes(myid)%type == TYPE_USELESS) return
-    if (nodes(myid)%xy_known) return
+    improved = 0
+    do i=1, size(instructions)
+      if (instructions(i)%used) cycle
+      associate(ids=>instructions(i)%ids)
 
-    select case (nodes(myid)%type)
-    case(TYPE_MIDDLE)
-      next_id(1:2) = nodes(myid)%ids(1:2)
-      call obtain_positions(next_id(1), nodes)
-      call obtain_positions(next_id(2), nodes)
-      if (nodes(next_id(1))%xy_known .and. nodes(next_id(2))%xy_known) then
-        associate(xy1=>nodes(next_id(1))%xy, xy2=>nodes(next_id(2))%xy)
-          nodes(myid)%xy = (xy1 + xy2) / 2
-        end associate
-        nodes(myid)%xy_known = .true.
-      else
-        ! unsuccesfull search
-      end if
-
-    case(TYPE_REL_TO_POINT)
-      next_id(1) = nodes(myid)%ids(1)
-      call obtain_positions(next_id(1), nodes)
-      if (nodes(next_id(1))%xy_known) then
-        associate(xy=>nodes(next_id(1))%xy)
-          nodes(myid)%xy = xy + nodes(myid)%delta_xy
-          nodes(myid)%xy_known = .true.
-        end associate
-      else
-        ! unsuccesfull
-      end if
-
-    case(TYPE_USELESS)
-      error stop 'we need an useless node'
-
-    case default
-      error stop 'unexpected type'
-    end select
-  end subroutine
-
-
-  ! ===============
-  ! PARSING SECTION
-  ! ===============
-  function read_nodes(lines, names) result(nodes)
-    type(string_t), intent(in) :: lines(:), names(:)
-    type(node_t), allocatable :: nodes(:)
-
-    integer :: i, ios
-    type(string_t), allocatable :: tokens(:)
-
-    allocate(nodes(size(lines)))
-    do i=1, size(lines)
-      associate(new => nodes(i))
-        call split(lines(i)%str, ' ', tokens)
-        if (size(tokens)<4) error stop 'invalid syntax - too short'
-        if (tokens(2)%str /= 'is') error stop 'invalid syntax - is expected'
-
-        new%myid = name2id(tokens(1)%str, names)
-        new%name = tokens(1)
-        new%xy_known = .false.
-
-        select case(tokens(3)%str)
-        case('at')      ! example: A is at 10606,13707
-          new%type=TYPE_XY
-          read(tokens(4)%str,*,iostat=ios) new%xy
-          if (ios /= 0) error stop 'could not read position'
-          new%xy_known = .true.
-
-        case('between') ! example: SHOVEL is between F and C
-          if (size(tokens)<6) error stop 'invalid syntax - 6 words expected'
-          if (tokens(5)%str/='and') error stop 'invalid syntax - and expected'
-          new%ids = 0
-          if (name_exists(tokens(4)%str, names)) new%ids(1) = name2id(tokens(4)%str, names)
-          if (name_exists(tokens(6)%str, names)) new%ids(2) = name2id(tokens(6)%str, names)
-          if (any(new%ids(1:2)<1)) then
-            new%type=TYPE_USELESS
+        select case(instructions(i)%type)
+        case(TYPE_2P_RELATIVE)
+          flags(1:2) = [nodes(ids(1))%xy_known, nodes(ids(2))%xy_known]
+          if (count(flags(1:2))<1) cycle
+          instructions(i)%used = .true.
+          if (count(flags(1:2))==2) then
+            print *, 'instruction seems duplicit'
+            cycle
+          end if
+          improved = improved + 1
+          if (.not. flags(1)) then ! example: A is -91,+60 from B
+            nodes(ids(1))%xy = nodes(ids(2))%xy + instructions(i)%delta_xy
+            nodes(ids(1))%xy_known = .true.
           else
-            new%type=TYPE_MIDDLE
+            nodes(ids(2))%xy = nodes(ids(1))%xy - instructions(i)%delta_xy
+            nodes(ids(2))%xy_known = .true.
           end if
 
-        case default    ! example: C is -91,+60 from D
-          if (size(tokens)<5) error stop 'invalid syntax - 5 words expected'
-          if (tokens(4)%str/='from') error stop 'invalid syntax - from expected'
-          new%type=TYPE_REL_TO_POINT
-          read(tokens(3)%str,*,iostat=ios) new%delta_xy
-          if (ios /= 0) error stop 'could not read relative position'
-          if (name_exists(tokens(5)%str, names)) then
-            new%ids(1) = name2id(tokens(5)%str, names)
-          else
-            new%type = TYPE_USELESS
+        case(TYPE_3P_MIDDLE)
+          flags = [nodes(ids(1))%xy_known, nodes(ids(2))%xy_known, nodes(ids(3))%xy_known]
+          if (count(flags)<2) cycle
+          instructions(i)%used = .true.
+          if (count(flags)==3) then
+            print *, 'instruction seems duplicit'
+            cycle
           end if
+          improved = improved + 1
+          if (.not. flags(1)) then ! example: A is between B and C
+            associate(xy1=>nodes(ids(2))%xy, xy2=>nodes(ids(3))%xy)
+              if (any(mod(xy1+xy2, 2_I8)/=0)) then
+                print *, 'mp not exists ', xy1, xy2
+                print ('(3(a,1x))'), nodes(ids(1))%name%str, nodes(ids(2))%name%str, nodes(ids(3))%name%str
+                error stop 'integer middle point not exists'
+              end if
+              nodes(ids(1))%xy = (xy1 + xy2) / 2
+            end associate
+            if (nodes(ids(1))%xy_known) error stop 'aaa'
+            nodes(ids(1))%xy_known = .true.
+          else if (.not. flags(2)) then ! B is A + (A-C)
+            associate(xyA=>nodes(ids(1))%xy, xyC=>nodes(ids(3))%xy)
+              nodes(ids(2))%xy = xyA + (xyA - xyC)
+            end associate
+            if (nodes(ids(2))%xy_known) error stop 'aaa'
+            nodes(ids(2))%xy_known = .true.
+          else if (.not. flags(3)) then ! C is A + (A-B)
+            associate(xyA=>nodes(ids(1))%xy, xyB=>nodes(ids(2))%xy)
+              nodes(ids(3))%xy = xyA + (xyA - xyB)
+            end associate
+            if (nodes(ids(3))%xy_known) error stop 'aaa'
+            nodes(ids(3))%xy_known = .true.
+          end if
+        case default
+          error stop 'invalid instruction type'
         end select
+
       end associate
     end do
+  end subroutine improve_positions
+
+
+  function read_instructions(lines, nodes) result(instructions)
+    type(string_t), intent(in) :: lines(:)
+    type(node_t), intent(in) ::  nodes(:)
+    type(instruction_t), allocatable :: instructions(:)
+
+    integer :: i, n, ios
+    type(string_t), allocatable :: tokens(:)
+    type(instruction_t), allocatable :: tmp(:)
+
+    allocate(tmp(size(lines)))
+    n = 0
+    do i=1, size(lines)
+      call split(lines(i)%str, ' ', tokens)
+      if (size(tokens)<4) error stop 'invalid syntax - too short'
+      if (tokens(2)%str /= 'is') error stop 'invalid syntax - is expected'
+      n = n + 1
+
+      select case(tokens(3)%str)
+      case('at')      ! example: A is at 10606,13707
+        n = n - 1     ! already used in read_nodes
+
+      case('between') ! example: SHOVEL is between F and C
+        if (size(tokens)<6) error stop 'invalid syntax - 6 words expected'
+        if (tokens(5)%str/='and') error stop 'invalid syntax - and expected'
+        tmp(n)%type = TYPE_3P_MIDDLE
+        tmp(n)%used = .false.
+        tmp(n)%ids(1) = name2id(tokens(1)%str, nodes)
+        tmp(n)%ids(2) = name2id(tokens(4)%str, nodes)
+        tmp(n)%ids(3) = name2id(tokens(6)%str, nodes)
+        if (any(tmp(n)%ids==0)) error stop 'read_instructions - some names not known'
+        tmp(n)%lineno = i
+
+      case default    ! example: C is -91,+60 from D
+        if (size(tokens)<5) error stop 'invalid syntax - 5 words expected'
+        if (tokens(4)%str/='from') error stop 'invalid syntax - from expected'
+
+        tmp(n)%type=TYPE_2P_RELATIVE
+        tmp(n)%used = .false.
+        tmp(n)%ids(1) = name2id(tokens(1)%str, nodes)
+        tmp(n)%ids(2) = name2id(tokens(5)%str, nodes)
+        read(tokens(3)%str,*,iostat=ios) tmp(n)%delta_xy
+        tmp(n)%delta_xy = tmp(n)%delta_xy * ARITHMFAC
+        if (ios /= 0) error stop 'could not read relative position'
+        if (any(tmp(n)%ids(1:2)==0)) error stop 'read_instructions - some names not known'
+        tmp(n)%lineno = i
+      end select
+    end do
+
+    allocate(instructions(1:n))
+    instructions = tmp(1:n)
+  end function read_instructions
+
+
+  function read_nodes(lines) result(nodes)
+    type(string_t), intent(in) :: lines(:)
+    type(node_t), allocatable :: nodes(:)
+!
+! read and collect all node names from the file
+! return array of nodes
+!
+    integer :: i, j, n, ids(3), nids, nameids(3), ios
+    type(string_t), allocatable :: tokens(:)
+    type(node_t), allocatable :: tmp(:)
+
+    allocate(tmp(3*size(lines))) ! each line can reference 3 nodes at maxiumum
+    n = 0
+
+    do i=1, size(lines)
+      call split(lines(i)%str, ' ', tokens)
+      if (size(tokens)<4) error stop 'syntax error - at least for words expected'
+      if (tokens(2)%str/='is') error stop 'syntax error - ''is'' as second word expected'
+
+      ids = 0
+
+      select case(tokens(3)%str)
+      case('at') ! A is at 10606,13707
+        nids = 1
+        ids(1) = name2id(tokens(1)%str, tmp(1:n))
+        nameids = [1, 0, 0]
+
+      case('between') ! D is between E and B
+        if (size(tokens)<6) error stop 'syntax error - at 6 words expected'
+        nids = 3
+        ids(1) = name2id(tokens(1)%str, tmp(1:n))
+        ids(2) = name2id(tokens(4)%str, tmp(1:n))
+        ids(3) = name2id(tokens(6)%str, tmp(1:n))
+        nameids = [1, 4, 6]
+
+      case default ! B is +17,-161 from A
+        if (size(tokens)<5) error stop 'syntax error - at 5 words expected'
+        nids = 2
+        ids(1) = name2id(tokens(1)%str, tmp(1:n))
+        ids(2) = name2id(tokens(5)%str, tmp(1:n))
+        nameids = [1, 5, 0]
+      end select
+
+      do j=1, nids ! add not yet existing nodes
+        if (ids(j)/=0) cycle
+        n = n + 1
+        ids(j) = n
+        tmp(n)%name = tokens(nameids(j))
+        tmp(n)%xy_known = .false.
+      end do
+
+      ! for single node refernce add also its position
+      if (nids > 1) cycle
+      read(tokens(4)%str,*,iostat=ios) tmp(ids(1))%xy
+      if (ios /= 0) error stop 'could not read position'
+      tmp(ids(1))%xy = tmp(ids(1))%xy * ARITHMFAC
+      tmp(ids(1))%xy_known = .true.
+    end do
+
+    allocate(nodes(n))
+    nodes = tmp(1:n)
   end function read_nodes
 
 
-  function read_names(lines) result(names)
-    type(string_t), intent(in) :: lines(:)
-    type(string_t), allocatable :: names(:)
-!
-! read and parse names from the file
-!
-    integer :: i
-    type(string_t), allocatable :: tokens(:)
-
-    allocate(names(size(lines)))
-    do i=1, size(lines)
-      call split(lines(i)%str, ' ', tokens)
-      names(i) = tokens(1)
-    end do
-  end function read_names
-
-
-  pure logical function name_exists(name, names) result(exists)
+  pure logical function name_exists(name, nodes) result(exists)
     character(len=*), intent(in) :: name
-    type(string_t), intent(in) :: names(:)
+    type(node_t), intent(in) :: nodes(:)
 
-    integer :: i
-    exists = .false.
-    do i=1, size(names)
-      if (name /= names(i)%str) cycle
-      exists = .true.
-      exit
-    end do
+    exists = name2id(name, nodes) /= 0
   end function name_exists
 
 
-  pure integer function name2id(name, names) result(id)
+  pure integer function name2id(name, nodes) result(id)
     character(len=*), intent(in) :: name
-    type(string_t), intent(in) :: names(:)
-
+    type(node_t), intent(in) :: nodes(:)
+!
+! Return index of node with the given name or "0" if such node does not exist
+!
     integer :: i
-    do i=1, size(names)
-      if (name == names(i)%str) exit
+    id = 0
+    do i=1, size(nodes)
+      if (name == nodes(i)%name%str) exit
     end do
-    if (i <= size(names)) then
-      id = i
-      return
-    end if
-    error stop 'name2id - name not in the list'
+    if (i <= size(nodes)) id = i
   end function name2id
 
+
+  subroutine print_instruction(this, nodes)
+    type(instruction_t), intent(in) :: this
+    type(node_t), intent(in) :: nodes(:)
+
+    type(string_t) :: names(3)
+    logical :: known(3)
+    integer :: i
+
+    names(1) = string_t('nil')
+    names(2) = string_t('nil')
+    names(3) = string_t('nil')
+    known = .false.
+    do i=1, this%type+1
+      names(i) = nodes(this%ids(i))%name
+      known(i) = nodes(this%ids(i))%xy_known
+    end do
+    print '(l1,1x,"type ",i0," nodes: ",3(l1,1x,a,2x))', &
+      this%used, this%type, (known(i),names(i)%str,i=1,3)
+  end subroutine
 end module day2607_mod
