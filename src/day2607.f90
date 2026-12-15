@@ -1,11 +1,10 @@
 module day2607_mod
-  use iso_fortran_env, only : I8 => int64,  DP => real64
+  use iso_fortran_env, only : I8 => int64
   use parse_mod, only : string_t, read_strings, split
   implicit none
 
   integer, parameter :: TYPE_2P_RELATIVE=1, TYPE_3P_MIDDLE=2
   integer(I8), parameter :: ARITHMFAC = 2_I8**1
-  real(DP), parameter :: TOL = 1.0e-2
 
   type node_t
     logical :: xy_known = .false.
@@ -31,51 +30,34 @@ contains
     type(instruction_t), allocatable :: instructions(:)
     character(len=11) :: ans1, ans2
     integer :: shovel_id, i, bigx_id, j
-!   real(DP), allocatable :: A(:,:), b(:,:), sol(:,:)
     integer(I8), allocatable :: A(:,:), b(:,:), sol(:,:)
-    logical, allocatable :: is_free(:), is_known(:)
+    logical, allocatable :: is_free(:), is_undetermined(:)
 
     lines = read_strings(file)
     nodes = read_nodes(lines)
     instructions = read_instructions(lines, nodes)
 print *, 'lines / nodes / instructions ', size(lines), size(nodes), size(instructions)
+print '("Expecting ",i0," free variables")', size(nodes)-size(lines)
+
     shovel_id = name2id('SHOVEL', nodes)
     bigx_id = name2id('X', nodes)
-    call build_ae_system(nodes, instructions, A, b)
-    call solve_ae_system(A, b, is_free, is_known, sol)
-print *, is_free(shovel_id), is_free(bigx_id)
-print *, count(is_free)
 
-print *, 'shovel and X are   ', shovel_id, bigx_id
+    call build_ae_system(nodes, instructions, A, b)
+    call solve_ae_system(A, b, is_free, is_undetermined, sol)
+print *, is_free(shovel_id), is_free(bigx_id), is_undetermined(shovel_id), is_undetermined(bigx_id)
+print *, count(is_free), count(is_undetermined)
+
     do
       call improve_positions(instructions, nodes, i)
       if (i==0) exit
     end do
-print *, 'shovel is at  ', nodes(shovel_id)%xy, nodes(shovel_id)%xy_known
-print *, 'X is at  ', nodes(bigx_id)%xy, nodes(bigx_id)%xy_known
+print *, 'shovel is at  ', nodes(shovel_id)%xy/ARITHMFAC,  nodes(shovel_id)%xy_known
 
-print *, 'solution: ',sol(:,shovel_id)/ARITHMFAC
-print *, 'solution: ',sol(:,bigx_id)/ARITHMFAC
-
-
-    if (nodes(shovel_id)%xy_known) then
-      if (any(mod(nodes(shovel_id)%xy,ARITHMFAC)/=0)) print *, 'result not int position'
-      write(ans1,'(i0,",",i0)') nodes(shovel_id)%xy/ARITHMFAC
-    else
-      ans1 = 'error'
-    end if
-    if (nodes(bigx_id)%xy_known) then
-      if (any(mod(nodes(bigx_id)%xy,ARITHMFAC)/=0)) print *, 'result not int position - b'
-      write(ans2,'(i0,",",i0)') nodes(bigx_id)%xy/ARITHMFAC
-    else
-      ans2 = 'error'
-    end if
+print *, 'shovel solution: ',sol(:,shovel_id)/ARITHMFAC
+print *, 'big X solution:  ',sol(:,bigx_id)/ARITHMFAC
 
     write(ans2,'(i0,",",i0)') int(sol(:,bigx_id)/ARITHMFAC)
-
-   !do i=1, size(instructions)
-   !  if (.not. instructions(i)%used) call print_instruction(instructions(i),nodes)
-   !end do
+    write(ans1,'(i0,",",i0)') int(sol(:,shovel_id)/ARITHMFAC)
 
     print '("07 Part 1: ",a,l2)',ans1, ans1=='11165,19104'
     print '("07 Part 2: ",a,l2)',ans2, ans2=='11999,14259'
@@ -85,7 +67,6 @@ print *, 'solution: ',sol(:,bigx_id)/ARITHMFAC
   subroutine build_ae_system(nodes, instructions, A, b)
     type(node_t), intent(in) :: nodes(:)
     type(instruction_t), intent(in) :: instructions(:)
-   !real(dp), allocatable, intent(out) :: A(:,:), b(:,:)
     integer(i8), allocatable, intent(out) :: A(:,:), b(:,:)
 
     integer :: ncol, nrow, jcol, irow, i
@@ -98,15 +79,14 @@ print *, 'solution: ',sol(:,bigx_id)/ARITHMFAC
     allocate(b(2,nrow), source=0_I8)
     irow = 0
     ! Add known positions first...
-    ! example "A is at 10606,13707"
     do i=1, size(nodes)
       if (.not. nodes(i)%xy_known) cycle
+      ! example "A is at 10606,13707"
       irow = irow + 1 
-     !A(irow, i) = 1.0_DP
-     !b(:,irow) = real(nodes(i)%xy, DP)
       A(irow, i) = 1
       b(:,irow) = nodes(i)%xy
     end do
+
     ! ...and unused instructions then
     do i = 1, size(instructions)
       if (instructions(i)%used) cycle
@@ -121,18 +101,12 @@ print *, 'solution: ',sol(:,bigx_id)/ARITHMFAC
       case(TYPE_3P_MIDDLE)   ! example "A is between B and C"
         if (any(instructions(i)%ids==0)) error stop '3P instruction invalid reference'
         ! 2*Axy -Bxy -Cxy = 0 
-       !a(irow, instructions(i)%ids(1)) = 2.0_DP
-       !a(irow, instructions(i)%ids(2)) = -1.0_DP
-       !a(irow, instructions(i)%ids(3)) = -1.0_DP
         a(irow, instructions(i)%ids(1)) = 2
         a(irow, instructions(i)%ids(2)) = -1
         a(irow, instructions(i)%ids(3)) = -1
       case(TYPE_2P_RELATIVE) ! example "A is +17,-161 from B"
         if (any(instructions(i)%ids(1:2)==0)) error stop '2P instruction invalid reference'
         ! Axy - Bxy = delta_xy
-       !a(irow, instructions(i)%ids(1)) = 1.0_DP
-       !a(irow, instructions(i)%ids(2)) = -1.0_DP 
-       !b(:,irow) = real(instructions(i)%delta_xy, DP)
         a(irow, instructions(i)%ids(1)) = 1
         a(irow, instructions(i)%ids(2)) = -1 
         b(:,irow) = instructions(i)%delta_xy
@@ -141,25 +115,22 @@ print *, 'solution: ',sol(:,bigx_id)/ARITHMFAC
       end select
     end do
     if (irow /= size(A,1)) error stop 'build_ae_system - defensive check failed'
-
   end subroutine build_ae_system
 
 
-  subroutine solve_ae_system(A, b, is_free, is_determined, sol)
+  subroutine solve_ae_system(A, b, is_free, is_undetermined, sol)
    !real(DP), intent(inout) :: A(:,:), b(:,:)
     integer(I8), intent(inout) :: A(:,:), b(:,:)
-    logical, intent(out), allocatable :: is_free(:), is_determined(:)
+    logical, intent(out), allocatable :: is_free(:),  is_undetermined(:)
     integer(I8), intent(out), allocatable :: sol(:,:)
-   !real(DP), intent(out), allocatable :: sol(:,:)
 
-    integer :: nrow, ncol, irow, jcol, ipiv, j, i, jj
-   !real(DP) :: Apiv, Amain
+    integer :: nrow, ncol, irow, jcol, ipiv, j 
     integer(I8) :: Apiv, Amain
 
     nrow = size(A,1)
     ncol = size(A,2)
     if (size(b,1)/=2 .or. size(b,2)/=nrow) error stop 'solve_ae_system - invalid dimensions'
-    allocate(is_free(ncol), is_determined(ncol), source=.false.)
+    allocate(is_free(ncol), is_undetermined(ncol))
 
     irow = 1
     do jcol = 1, ncol
@@ -168,20 +139,20 @@ print *, 'solution: ',sol(:,bigx_id)/ARITHMFAC
         is_free(jcol) = .true.
         cycle ! nothing to do with this column
       end if
+      is_free(jcol) = .false.
       call swap_rows(A, b, irow, ipiv + irow - 1)
       Apiv = A(irow, jcol)
       do j=irow+1, nrow
-       !if (abs(A(j,jcol))<TOL) cycle
         if (A(j,jcol)==0) cycle
         if (any(mod(A(irow,jcol:)*A(j,jcol), Apiv)/=0_I8)) then
           error stop 'non-integer division'
         else if (any(mod(b(:,irow)*A(j,jcol), Apiv)/=0_I8)) then
           error stop 'non-integer division in b'
         end if
-        ! subtract Apiv/A(j,jcol) of pivot row from each subsequent rows
+        ! subtract A(j,jcol)/Apiv of pivot row from each subsequent rows
         Amain = A(j,jcol)
-        A(j,jcol:) = A(j,jcol:) - A(irow,jcol:) * Amain / Apiv
         b(:,j) = b(:,j) - b(:,irow)*Amain / Apiv
+        A(j,jcol:) = A(j,jcol:) - A(irow,jcol:) * Amain / Apiv
       end do
       irow = irow + 1
       if (irow > size(a,1)) exit
@@ -189,32 +160,35 @@ print *, 'solution: ',sol(:,bigx_id)/ARITHMFAC
     is_free(jcol+1:ncol) = .true.
 
     ! back_substitution
+    is_undetermined = .false.
     allocate(sol(2,ncol), source=0_I8)
     irow = nrow
     do jcol=ncol,1,-1
-      if (is_free(jcol)) cycle
+      if (is_free(jcol)) then
+        is_undetermined(jcol)=.true.
+        cycle
+      end if
       sol(:,jcol) = b(:,irow)
       do j=ncol,jcol+1,-1
         sol(:,jcol) = sol(:,jcol) - a(irow,j)*sol(:,j)
+        if (a(irow,j)/=0 .and. is_free(j)) is_undetermined(jcol) = .true.
       end do
       sol(:,jcol) = sol(:,jcol) / a(irow, jcol)
       irow = irow - 1
     end do
-  end subroutine
+  end subroutine solve_ae_system
 
 
   pure integer function find_pivot(col) result(ipiv)
-   !real(DP), intent(in) :: col(:)
     integer(I8), intent(in) :: col(:)
 
     integer :: i
 
     ipiv = 0
     do i=1, size(col)
-     !if (abs(col(i))<TOL) cycle
       if (col(i)==0) cycle
       if (ipiv /= 0) then 
-       !if (abs(col(i))>abs(col(ipiv))) ipiv = i
+        ! unlike in real system, the lowest absolute value pivot is preferrable
         if (abs(col(i))<abs(col(ipiv))) ipiv = i
       else 
         ipiv = i
@@ -224,11 +198,9 @@ print *, 'solution: ',sol(:,bigx_id)/ARITHMFAC
 
 
   pure subroutine swap_rows(A, b, i, j)
-   !real(DP), intent(inout) :: A(:,:), b(:,:)
     integer(I8), intent(inout) :: A(:,:), b(:,:)
     integer, intent(in) :: i, j
 
-   !real(DP) :: tmp_row(size(A,2)), tmp_b(2)
     integer(I8) :: tmp_row(size(A,2)), tmp_b(2)
 
     tmp_row = A(i,:);   tmp_b = b(:,i)
