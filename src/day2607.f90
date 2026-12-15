@@ -32,7 +32,7 @@ contains
     type(instruction_t), allocatable :: instructions(:)
     character(len=11) :: ans1, ans2
     integer :: shovel_id, i, bigx_id, j
-    real(DP), allocatable :: A(:,:), b(:,:)
+    real(DP), allocatable :: A(:,:), b(:,:), sol(:,:)
     logical, allocatable :: is_free(:), is_known(:)
 
     lines = read_strings(file)
@@ -42,20 +42,22 @@ print *, 'lines / nodes / instructions ', size(lines), size(nodes), size(instruc
     shovel_id = name2id('SHOVEL', nodes)
     bigx_id = name2id('X', nodes)
     call build_ae_system(nodes, instructions, A, b)
-    call solve_ae_system(A, b, is_free, is_known)
+    call solve_ae_system(A, b, is_free, is_known, sol)
 print *, is_free(shovel_id), is_free(bigx_id)
 print *, count(is_free)
-stop 1
+
 print *, 'shovel and X are   ', shovel_id, bigx_id
     do
-print *, 'unknown positions ',count(.not. nodes%xy_known)
-print *, 'actibe instructions ',count(.not. instructions%used)
       call improve_positions(instructions, nodes, i)
-print *, 'improved ',i
       if (i==0) exit
     end do
 print *, 'shovel is at  ', nodes(shovel_id)%xy, nodes(shovel_id)%xy_known
 print *, 'X is at  ', nodes(bigx_id)%xy, nodes(bigx_id)%xy_known
+
+print *, 'solution: ',sol(:,shovel_id)/ARITHMFAC
+print *, 'solution: ',sol(:,bigx_id)/ARITHMFAC
+
+
     if (nodes(shovel_id)%xy_known) then
       if (any(mod(nodes(shovel_id)%xy,ARITHMFAC)/=0)) print *, 'result not int position'
       write(ans1,'(i0,",",i0)') nodes(shovel_id)%xy/ARITHMFAC
@@ -69,24 +71,14 @@ print *, 'X is at  ', nodes(bigx_id)%xy, nodes(bigx_id)%xy_known
       ans2 = 'error'
     end if
 
+    write(ans2,'(i0,",",i0)') int(sol(:,bigx_id)/ARITHMFAC)
+
    !do i=1, size(instructions)
    !  if (.not. instructions(i)%used) call print_instruction(instructions(i),nodes)
    !end do
-    do i=1, size(nodes)
-      if (nodes(i)%xy_known) cycle
-      print *, nodes(i)%name%str
-      do j=1, size(instructions)
-        if (instructions(j)%used) cycle
-        if (any(instructions(j)%ids==i)) then
-            call print_instruction(instructions(j),nodes)
-            print *, lines(instructions(j)%lineno)%str
-        end if
-      end do
-      print *
-    end do
 
     print '("07 Part 1: ",a,l2)',ans1, ans1=='11165,19104'
-    print '("07 Part 2: ",a,l2)',ans2, ans2=='11165,19104'
+    print '("07 Part 2: ",a,l2)',ans2, ans2=='11999,14259'
   end subroutine day2607
 
 
@@ -144,9 +136,10 @@ print *, 'X is at  ', nodes(bigx_id)%xy, nodes(bigx_id)%xy_known
   end subroutine build_ae_system
 
 
-  subroutine solve_ae_system(A, b, is_free, is_determined)
+  subroutine solve_ae_system(A, b, is_free, is_determined, sol)
     real(DP), intent(inout) :: A(:,:), b(:,:)
     logical, intent(out), allocatable :: is_free(:), is_determined(:)
+    real(DP), intent(out), allocatable :: sol(:,:)
 
     integer :: nrow, ncol, irow, jcol, ipiv, j, i, jj
     real(DP) :: Apiv, Amain
@@ -158,13 +151,6 @@ print *, 'X is at  ', nodes(bigx_id)%xy, nodes(bigx_id)%xy_known
 
     irow = 1
     do jcol = 1, ncol
-print *, 'solving jcol ',jcol
-do i=1,size(a,1)
-  do jj=1,size(a,2)
-    if (a(i,jj)/=0.0) print *, 'A = ',a(i,jj), i, jj
-  end do
-end do
-print *, 'b =', b
       ipiv = find_pivot(A(irow:, jcol))
       if (ipiv==0) then
         is_free(jcol) = .true.
@@ -181,19 +167,26 @@ print *, 'b =', b
        !end if
         ! subtract Apiv/A(j,jcol) of pivot row from each subsequent rows
         Amain = A(j,jcol)
-print *, Amain, Apiv
-        A(j,jcol:) = A(j,jcol:) - A(irow,jcol:) * Apiv / Amain
-        b(:,j) = b(:,j) - b(:,irow)*Apiv / Amain
+        A(j,jcol:) = A(j,jcol:) - A(irow,jcol:) * Amain / Apiv
+        b(:,j) = b(:,j) - b(:,irow)*Amain / Apiv
       end do
       irow = irow + 1
+      if (irow > size(a,1)) exit
     end do
-    ! unfinished
-   !do j = 1, ncol
-   !  if (is_free(j)) cycle
-   !  do i = 1, nrow
-   !  if (all(A(:,j)==0_I8, mask=is_free)) is_free(j) = .true.
-   !  end do
-   !end do
+    is_free(jcol+1:ncol) = .true.
+
+    ! back_substitution
+    allocate(sol(2,ncol), source=0.0_DP)
+    irow = nrow
+    do jcol=ncol,1,-1
+      if (is_free(jcol)) cycle
+      sol(:,jcol) = b(:,irow)
+      do j=ncol,jcol+1,-1
+        sol(:,jcol) = sol(:,jcol) - a(irow,j)*sol(:,j)
+      end do
+      sol(:,jcol) = sol(:,jcol) / a(irow, jcol)
+      irow = irow - 1
+    end do
   end subroutine
 
 
