@@ -4,13 +4,12 @@ module day2607_mod
   implicit none
 
   integer, parameter :: TYPE_2P_RELATIVE=1, TYPE_3P_MIDDLE=2
-  integer(I8), parameter :: ARITHMFAC = 2_I8**3
-  real(DP), parameter :: TOL = 1.0e-10
+  integer(I8), parameter :: ARITHMFAC = 2_I8**1
+  real(DP), parameter :: TOL = 1.0e-2
 
   type node_t
     logical :: xy_known = .false.
     integer(I8) :: xy(2)
-    real(dp)    :: xy0(2)
     type(string_t) :: name
   end type node_t
 
@@ -32,7 +31,8 @@ contains
     type(instruction_t), allocatable :: instructions(:)
     character(len=11) :: ans1, ans2
     integer :: shovel_id, i, bigx_id, j
-    real(DP), allocatable :: A(:,:), b(:,:), sol(:,:)
+!   real(DP), allocatable :: A(:,:), b(:,:), sol(:,:)
+    integer(I8), allocatable :: A(:,:), b(:,:), sol(:,:)
     logical, allocatable :: is_free(:), is_known(:)
 
     lines = read_strings(file)
@@ -85,7 +85,8 @@ print *, 'solution: ',sol(:,bigx_id)/ARITHMFAC
   subroutine build_ae_system(nodes, instructions, A, b)
     type(node_t), intent(in) :: nodes(:)
     type(instruction_t), intent(in) :: instructions(:)
-    real(dp), allocatable, intent(out) :: A(:,:), b(:,:)
+   !real(dp), allocatable, intent(out) :: A(:,:), b(:,:)
+    integer(i8), allocatable, intent(out) :: A(:,:), b(:,:)
 
     integer :: ncol, nrow, jcol, irow, i
 
@@ -93,16 +94,18 @@ print *, 'solution: ',sol(:,bigx_id)/ARITHMFAC
     nrow = count(nodes%xy_known) + count(.not. instructions%used)
     ! each node is an unknown
     ncol = size(nodes)
-    allocate(A(nrow, ncol), source=0.0_DP)
-    allocate(b(2,nrow), source=0.0_DP)
+    allocate(A(nrow, ncol), source=0_I8)
+    allocate(b(2,nrow), source=0_I8)
     irow = 0
     ! Add known positions first...
     ! example "A is at 10606,13707"
     do i=1, size(nodes)
       if (.not. nodes(i)%xy_known) cycle
       irow = irow + 1 
-      A(irow, i) = 1.0_DP
-      b(:,irow) = real(nodes(i)%xy, DP)
+     !A(irow, i) = 1.0_DP
+     !b(:,irow) = real(nodes(i)%xy, DP)
+      A(irow, i) = 1
+      b(:,irow) = nodes(i)%xy
     end do
     ! ...and unused instructions then
     do i = 1, size(instructions)
@@ -118,15 +121,21 @@ print *, 'solution: ',sol(:,bigx_id)/ARITHMFAC
       case(TYPE_3P_MIDDLE)   ! example "A is between B and C"
         if (any(instructions(i)%ids==0)) error stop '3P instruction invalid reference'
         ! 2*Axy -Bxy -Cxy = 0 
-        a(irow, instructions(i)%ids(1)) = 2.0_DP
-        a(irow, instructions(i)%ids(2)) = -1.0_DP
-        a(irow, instructions(i)%ids(3)) = -1.0_DP
+       !a(irow, instructions(i)%ids(1)) = 2.0_DP
+       !a(irow, instructions(i)%ids(2)) = -1.0_DP
+       !a(irow, instructions(i)%ids(3)) = -1.0_DP
+        a(irow, instructions(i)%ids(1)) = 2
+        a(irow, instructions(i)%ids(2)) = -1
+        a(irow, instructions(i)%ids(3)) = -1
       case(TYPE_2P_RELATIVE) ! example "A is +17,-161 from B"
         if (any(instructions(i)%ids(1:2)==0)) error stop '2P instruction invalid reference'
         ! Axy - Bxy = delta_xy
-        a(irow, instructions(i)%ids(1)) = 1.0_DP
-        a(irow, instructions(i)%ids(2)) = -1.0_DP 
-        b(:,irow) = real(instructions(i)%delta_xy, DP)
+       !a(irow, instructions(i)%ids(1)) = 1.0_DP
+       !a(irow, instructions(i)%ids(2)) = -1.0_DP 
+       !b(:,irow) = real(instructions(i)%delta_xy, DP)
+        a(irow, instructions(i)%ids(1)) = 1
+        a(irow, instructions(i)%ids(2)) = -1 
+        b(:,irow) = instructions(i)%delta_xy
       case default 
         error stop 'invalid type'
       end select
@@ -137,12 +146,15 @@ print *, 'solution: ',sol(:,bigx_id)/ARITHMFAC
 
 
   subroutine solve_ae_system(A, b, is_free, is_determined, sol)
-    real(DP), intent(inout) :: A(:,:), b(:,:)
+   !real(DP), intent(inout) :: A(:,:), b(:,:)
+    integer(I8), intent(inout) :: A(:,:), b(:,:)
     logical, intent(out), allocatable :: is_free(:), is_determined(:)
-    real(DP), intent(out), allocatable :: sol(:,:)
+    integer(I8), intent(out), allocatable :: sol(:,:)
+   !real(DP), intent(out), allocatable :: sol(:,:)
 
     integer :: nrow, ncol, irow, jcol, ipiv, j, i, jj
-    real(DP) :: Apiv, Amain
+   !real(DP) :: Apiv, Amain
+    integer(I8) :: Apiv, Amain
 
     nrow = size(A,1)
     ncol = size(A,2)
@@ -159,12 +171,13 @@ print *, 'solution: ',sol(:,bigx_id)/ARITHMFAC
       call swap_rows(A, b, irow, ipiv + irow - 1)
       Apiv = A(irow, jcol)
       do j=irow+1, nrow
-        if (abs(A(j,jcol))<TOL) cycle
-       !if (any(mod(A(irow,jcol:)*Apiv, A(j,jcol))/=0_I8)) then
-       !  error stop 'non-integer division'
-       !else if (any(mod(b(:,irow)*Apiv, A(j,jcol))/=0_I8)) then
-       !  error stop 'non-integer division in b'
-       !end if
+       !if (abs(A(j,jcol))<TOL) cycle
+        if (A(j,jcol)==0) cycle
+        if (any(mod(A(irow,jcol:)*A(j,jcol), Apiv)/=0_I8)) then
+          error stop 'non-integer division'
+        else if (any(mod(b(:,irow)*A(j,jcol), Apiv)/=0_I8)) then
+          error stop 'non-integer division in b'
+        end if
         ! subtract Apiv/A(j,jcol) of pivot row from each subsequent rows
         Amain = A(j,jcol)
         A(j,jcol:) = A(j,jcol:) - A(irow,jcol:) * Amain / Apiv
@@ -176,7 +189,7 @@ print *, 'solution: ',sol(:,bigx_id)/ARITHMFAC
     is_free(jcol+1:ncol) = .true.
 
     ! back_substitution
-    allocate(sol(2,ncol), source=0.0_DP)
+    allocate(sol(2,ncol), source=0_I8)
     irow = nrow
     do jcol=ncol,1,-1
       if (is_free(jcol)) cycle
@@ -191,15 +204,18 @@ print *, 'solution: ',sol(:,bigx_id)/ARITHMFAC
 
 
   pure integer function find_pivot(col) result(ipiv)
-    real(DP), intent(in) :: col(:)
+   !real(DP), intent(in) :: col(:)
+    integer(I8), intent(in) :: col(:)
 
     integer :: i
 
     ipiv = 0
     do i=1, size(col)
-      if (abs(col(i))<TOL) cycle
+     !if (abs(col(i))<TOL) cycle
+      if (col(i)==0) cycle
       if (ipiv /= 0) then 
-        if (abs(col(i))>abs(col(ipiv))) ipiv = i
+       !if (abs(col(i))>abs(col(ipiv))) ipiv = i
+        if (abs(col(i))<abs(col(ipiv))) ipiv = i
       else 
         ipiv = i
       end if
@@ -208,10 +224,12 @@ print *, 'solution: ',sol(:,bigx_id)/ARITHMFAC
 
 
   pure subroutine swap_rows(A, b, i, j)
-    real(DP), intent(inout) :: A(:,:), b(:,:)
+   !real(DP), intent(inout) :: A(:,:), b(:,:)
+    integer(I8), intent(inout) :: A(:,:), b(:,:)
     integer, intent(in) :: i, j
 
-    real(DP) :: tmp_row(size(A,2)), tmp_b(2)
+   !real(DP) :: tmp_row(size(A,2)), tmp_b(2)
+    integer(I8) :: tmp_row(size(A,2)), tmp_b(2)
 
     tmp_row = A(i,:);   tmp_b = b(:,i)
     A(i,:) = A(j,:);    b(:,i) = b(:,j)
