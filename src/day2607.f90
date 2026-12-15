@@ -1,14 +1,16 @@
 module day2607_mod
-  use iso_fortran_env, only : I8 => int64
+  use iso_fortran_env, only : I8 => int64,  DP => real64
   use parse_mod, only : string_t, read_strings, split
   implicit none
 
   integer, parameter :: TYPE_2P_RELATIVE=1, TYPE_3P_MIDDLE=2
-  integer(I8), parameter :: ARITHMFAC = 2_8**3
+  integer(I8), parameter :: ARITHMFAC = 2_I8**3
+  real(DP), parameter :: TOL = 1.0e-10
 
   type node_t
     logical :: xy_known = .false.
     integer(I8) :: xy(2)
+    real(dp)    :: xy0(2)
     type(string_t) :: name
   end type node_t
 
@@ -30,7 +32,7 @@ contains
     type(instruction_t), allocatable :: instructions(:)
     character(len=11) :: ans1, ans2
     integer :: shovel_id, i, bigx_id, j
-    integer(I8), allocatable :: A(:,:), b(:,:)
+    real(DP), allocatable :: A(:,:), b(:,:)
     logical, allocatable :: is_free(:), is_known(:)
 
     lines = read_strings(file)
@@ -61,7 +63,7 @@ print *, 'X is at  ', nodes(bigx_id)%xy, nodes(bigx_id)%xy_known
       ans1 = 'error'
     end if
     if (nodes(bigx_id)%xy_known) then
-      if (any(mod(nodes(bigx_id)%xy,ARITHMFAC)/=0)) print *, 'result not int position'
+      if (any(mod(nodes(bigx_id)%xy,ARITHMFAC)/=0)) print *, 'result not int position - b'
       write(ans2,'(i0,",",i0)') nodes(bigx_id)%xy/ARITHMFAC
     else
       ans2 = 'error'
@@ -91,7 +93,7 @@ print *, 'X is at  ', nodes(bigx_id)%xy, nodes(bigx_id)%xy_known
   subroutine build_ae_system(nodes, instructions, A, b)
     type(node_t), intent(in) :: nodes(:)
     type(instruction_t), intent(in) :: instructions(:)
-    integer(I8), allocatable, intent(out) :: A(:,:), b(:,:)
+    real(dp), allocatable, intent(out) :: A(:,:), b(:,:)
 
     integer :: ncol, nrow, jcol, irow, i
 
@@ -99,87 +101,110 @@ print *, 'X is at  ', nodes(bigx_id)%xy, nodes(bigx_id)%xy_known
     nrow = count(nodes%xy_known) + count(.not. instructions%used)
     ! each node is an unknown
     ncol = size(nodes)
-    allocate(A(nrow, ncol), source=0_I8)
-    allocate(b(2,nrow), source=0_I8)
+    allocate(A(nrow, ncol), source=0.0_DP)
+    allocate(b(2,nrow), source=0.0_DP)
     irow = 0
     ! Add known positions first...
     ! example "A is at 10606,13707"
     do i=1, size(nodes)
       if (.not. nodes(i)%xy_known) cycle
       irow = irow + 1 
-      A(irow, i) = 1_I8
-      b(:,irow) = nodes(i)%xy
+      A(irow, i) = 1.0_DP
+      b(:,irow) = real(nodes(i)%xy, DP)
     end do
     ! ...and unused instructions then
     do i = 1, size(instructions)
       if (instructions(i)%used) cycle
       irow = irow + 1
+
+      if (instructions(i)%ids(1)==instructions(i)%ids(2) .or. &
+          instructions(i)%ids(2)==instructions(i)%ids(3) .or. &
+          instructions(i)%ids(3)==instructions(i)%ids(1)) &
+          error stop 'same node reference within single instruction'
+
       select case(instructions(i)%type)
       case(TYPE_3P_MIDDLE)   ! example "A is between B and C"
         if (any(instructions(i)%ids==0)) error stop '3P instruction invalid reference'
         ! 2*Axy -Bxy -Cxy = 0 
-        a(irow, instructions(i)%ids(1)) = 2_I8
-        a(irow, instructions(i)%ids(2)) = -1_I8 
-        a(irow, instructions(i)%ids(3)) = -1_I8 
+        a(irow, instructions(i)%ids(1)) = 2.0_DP
+        a(irow, instructions(i)%ids(2)) = -1.0_DP
+        a(irow, instructions(i)%ids(3)) = -1.0_DP
       case(TYPE_2P_RELATIVE) ! example "A is +17,-161 from B"
         if (any(instructions(i)%ids(1:2)==0)) error stop '2P instruction invalid reference'
         ! Axy - Bxy = delta_xy
-        a(irow, instructions(i)%ids(1)) = 1_I8
-        a(irow, instructions(i)%ids(2)) = -1_I8 
-        b(:,irow) = instructions(i)%delta_xy
+        a(irow, instructions(i)%ids(1)) = 1.0_DP
+        a(irow, instructions(i)%ids(2)) = -1.0_DP 
+        b(:,irow) = real(instructions(i)%delta_xy, DP)
       case default 
         error stop 'invalid type'
       end select
     end do
     if (irow /= size(A,1)) error stop 'build_ae_system - defensive check failed'
+
   end subroutine build_ae_system
 
 
-  subroutine solve_ae_system(A, b, is_free, is_known)
-    integer(I8), intent(inout) :: A(:,:), b(:,:)
-    logical, intent(out), allocatable :: is_free(:), is_known(:)
+  subroutine solve_ae_system(A, b, is_free, is_determined)
+    real(DP), intent(inout) :: A(:,:), b(:,:)
+    logical, intent(out), allocatable :: is_free(:), is_determined(:)
 
-    integer :: nrow, ncol, irow, jcol, ipiv, j
-    integer(I8) :: Apiv, Amain
+    integer :: nrow, ncol, irow, jcol, ipiv, j, i, jj
+    real(DP) :: Apiv, Amain
 
     nrow = size(A,1)
     ncol = size(A,2)
     if (size(b,1)/=2 .or. size(b,2)/=nrow) error stop 'solve_ae_system - invalid dimensions'
-    allocate(is_free(ncol), is_known(ncol), source=.false.)
+    allocate(is_free(ncol), is_determined(ncol), source=.false.)
 
+    irow = 1
     do jcol = 1, ncol
-      ipiv = find_pivot(A(jcol:, jcol))
-      if (ipiv==0) cycle ! nothing to do with this column
-      call swap_rows(A, b, jcol, ipiv + jcol - 1)
-      Apiv = A(jcol, jcol)
-      do j=jcol+1, nrow
-        if (A(j,jcol)==0_I8) cycle
-        if (any(mod(A(jcol,jcol:)*Apiv, A(j,jcol))/=0_I8)) then
-          error stop 'non-integer division'
-        else if (any(mod(b(:,jcol)*Apiv, A(j,jcol))/=0_I8)) then
-          error stop 'non-integer division in b'
-        end if
+print *, 'solving jcol ',jcol
+do i=1,size(a,1)
+  do jj=1,size(a,2)
+    if (a(i,jj)/=0.0) print *, 'A = ',a(i,jj), i, jj
+  end do
+end do
+print *, 'b =', b
+      ipiv = find_pivot(A(irow:, jcol))
+      if (ipiv==0) then
+        is_free(jcol) = .true.
+        cycle ! nothing to do with this column
+      end if
+      call swap_rows(A, b, irow, ipiv + irow - 1)
+      Apiv = A(irow, jcol)
+      do j=irow+1, nrow
+        if (abs(A(j,jcol))<TOL) cycle
+       !if (any(mod(A(irow,jcol:)*Apiv, A(j,jcol))/=0_I8)) then
+       !  error stop 'non-integer division'
+       !else if (any(mod(b(:,irow)*Apiv, A(j,jcol))/=0_I8)) then
+       !  error stop 'non-integer division in b'
+       !end if
         ! subtract Apiv/A(j,jcol) of pivot row from each subsequent rows
         Amain = A(j,jcol)
-        A(j,jcol:) = A(j,jcol:) - A(jcol,jcol:) * Apiv / A(j,jcol)
-        b(:,j) = b(:,j) - b(:,jcol)*Apiv / Amain
+print *, Amain, Apiv
+        A(j,jcol:) = A(j,jcol:) - A(irow,jcol:) * Apiv / Amain
+        b(:,j) = b(:,j) - b(:,irow)*Apiv / Amain
       end do
+      irow = irow + 1
     end do
-    ! count columns with all zeros
-    do j = 1, ncol
-     if (all(A(:,j)==0_I8)) is_free(j) = .true.
-    end do
+    ! unfinished
+   !do j = 1, ncol
+   !  if (is_free(j)) cycle
+   !  do i = 1, nrow
+   !  if (all(A(:,j)==0_I8, mask=is_free)) is_free(j) = .true.
+   !  end do
+   !end do
   end subroutine
 
 
   pure integer function find_pivot(col) result(ipiv)
-    integer(I8), intent(in) :: col(:)
+    real(DP), intent(in) :: col(:)
 
     integer :: i
 
     ipiv = 0
     do i=1, size(col)
-      if (col(i)==0_I8) cycle
+      if (abs(col(i))<TOL) cycle
       if (ipiv /= 0) then 
         if (abs(col(i))>abs(col(ipiv))) ipiv = i
       else 
@@ -190,10 +215,10 @@ print *, 'X is at  ', nodes(bigx_id)%xy, nodes(bigx_id)%xy_known
 
 
   pure subroutine swap_rows(A, b, i, j)
-    integer(I8), intent(inout) :: A(:,:), b(:,:)
+    real(DP), intent(inout) :: A(:,:), b(:,:)
     integer, intent(in) :: i, j
 
-    integer(I8) :: tmp_row(size(A,2)), tmp_b(2)
+    real(DP) :: tmp_row(size(A,2)), tmp_b(2)
 
     tmp_row = A(i,:);   tmp_b = b(:,i)
     A(i,:) = A(j,:);    b(:,i) = b(:,j)
