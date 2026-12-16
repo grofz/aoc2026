@@ -36,22 +36,30 @@ contains
     lines = read_strings(file)
     nodes = read_nodes(lines)
     instructions = read_instructions(lines, nodes)
-print *, 'lines / nodes / instructions ', size(lines), size(nodes), size(instructions)
-print '("Expecting ",i0," free variables")', size(nodes)-size(lines)
+!print *, 'lines / nodes / instructions ', size(lines), size(nodes), size(instructions)
+!print '("Expecting ",i0," free variables")', size(nodes)-size(lines)
 
     shovel_id = name2id('SHOVEL', nodes)
     bigx_id = name2id('X', nodes)
 
     call build_ae_system(nodes, instructions, A, b)
     call solve_ae_system(A, b, is_free, is_undetermined, sol)
-print *, is_free(shovel_id), is_free(bigx_id), is_undetermined(shovel_id), is_undetermined(bigx_id)
-print *, count(is_free), count(is_undetermined)
+!print *, is_free(shovel_id), is_free(bigx_id), is_undetermined(shovel_id), is_undetermined(bigx_id)
+print '("solve_ae: ",i0," free and ",i0," undetermined positions")', count(is_free), count(is_undetermined)
 
+    ! propagation algorithm that is unable to determine the X
     do
       call improve_positions(instructions, nodes, i)
       if (i==0) exit
     end do
-print *, 'shovel is at  ', nodes(shovel_id)%xy/ARITHMFAC,  nodes(shovel_id)%xy_known
+print *, 'propagation: shovel is at  ', nodes(shovel_id)%xy/ARITHMFAC,  nodes(shovel_id)%xy_known
+
+!print '("Not known positions ",i0)', count(.not. nodes%xy_known)
+!print *, count(nodes%xy_known .and. is_free) ! should be zero
+!print *, "Known but undetermined:", &
+!    count(nodes%xy_known .and. is_undetermined)
+!print *, "Unknown but determined:", &
+!    count(.not. nodes%xy_known .and. .not. is_undetermined)
 
 print *, 'shovel solution: ',sol(:,shovel_id)/ARITHMFAC
 print *, 'big X solution:  ',sol(:,bigx_id)/ARITHMFAC
@@ -119,7 +127,7 @@ print *, 'big X solution:  ',sol(:,bigx_id)/ARITHMFAC
 
 
   subroutine solve_ae_system(A, b, is_free, is_undetermined, sol)
-   !real(DP), intent(inout) :: A(:,:), b(:,:)
+! TODO implement Bareiss algorithm for integer matrices
     integer(I8), intent(inout) :: A(:,:), b(:,:)
     logical, intent(out), allocatable :: is_free(:),  is_undetermined(:)
     integer(I8), intent(out), allocatable :: sol(:,:)
@@ -132,6 +140,7 @@ print *, 'big X solution:  ',sol(:,bigx_id)/ARITHMFAC
     if (size(b,1)/=2 .or. size(b,2)/=nrow) error stop 'solve_ae_system - invalid dimensions'
     allocate(is_free(ncol), is_undetermined(ncol))
 
+    ! Gaussian Elimination
     irow = 1
     do jcol = 1, ncol
       ipiv = find_pivot(A(irow:, jcol))
@@ -155,19 +164,44 @@ print *, 'big X solution:  ',sol(:,bigx_id)/ARITHMFAC
         A(j,jcol:) = A(j,jcol:) - A(irow,jcol:) * Amain / Apiv
       end do
       irow = irow + 1
-      if (irow > size(a,1)) exit
+      if (irow > nrow) exit
     end do
     is_free(jcol+1:ncol) = .true.
+
+    ! any remaining rows represent "duplicit instructions"
+    do irow = irow, nrow
+      if (any(a(irow,:)/=0)) &
+        error stop 'solve_ae - elimination internal error'
+      if (any(b(:,irow)/=0)) &
+        error stop 'solve_ae - no solution due to inconsistency'
+    end do
+
+    ! back_elimination
+    irow = count(.not. is_free) ! rank of matrix
+    do jcol=ncol,1,-1
+      if (is_free(jcol)) cycle
+      Apiv = a(irow,jcol)
+      if (Apiv==0) error stop 'pivot misplaced in back_elimination'
+      do j=irow-1,1,-1
+        if (a(j,jcol)==0) cycle
+        ! subtract A(j,jcol)/Apiv of pivot row from each previous rows
+        Amain = A(j,jcol) ! TODO add integer division check
+        b(:,j) = b(:,j) - b(:,irow)*Amain / Apiv
+        A(j,jcol:) = A(j,jcol:) - A(irow,jcol:) * Amain / Apiv
+      end do
+      irow = irow - 1
+    end do
 
     ! back_substitution
     is_undetermined = .false.
     allocate(sol(2,ncol), source=0_I8)
-    irow = nrow
+    irow = count(.not. is_free) ! rank of matrix
     do jcol=ncol,1,-1
       if (is_free(jcol)) then
         is_undetermined(jcol)=.true.
         cycle
       end if
+      if (count(A(irow,jcol:)/=0)>1) is_undetermined(jcol) = .true.
       sol(:,jcol) = b(:,irow)
       do j=ncol,jcol+1,-1
         sol(:,jcol) = sol(:,jcol) - a(irow,j)*sol(:,j)
