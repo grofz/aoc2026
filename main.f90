@@ -6,6 +6,7 @@
     use day2605_mod, only : day2605
     use day2606_mod, only : day2606
     use day2607_mod, only : day2607
+    use day2608_mod, only : day2608
     implicit none
 
     goto 99
@@ -15,6 +16,8 @@
     04 call day2604('./inp/04/input')
     05 call day2605('./inp/05/input')
     06 call day2606('./inp/06/input')
-99 continue
     07 call day2607('./inp/07/input')
+99 continue
+    call day2608('./inp/08/sample.txt')
+    08 call day2608('./inp/08/input')
   end program aoc2026

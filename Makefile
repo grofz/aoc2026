@@ -23,6 +23,7 @@ modobjects = \
              $(dir)/day2605.o \
              $(dir)/day2606.o \
              $(dir)/day2607.o \
+             $(dir)/day2608.o \
 	     $(dir)/parse.o \
 	     $(dir)/pqueue.o
 
