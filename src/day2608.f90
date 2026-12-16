@@ -10,36 +10,36 @@ contains
     character(len=:), allocatable :: seed
     integer(I8) :: pass_start, pass_len
 
-    integer(i8) :: i, j
+    integer(i8) :: i, j, c
 
     call read_from_input(file, seed, pass_start, pass_len)
     print '("Problem: ",a," with ",i0," and ",i0)', seed, pass_start, pass_len
 
    !do j=0, pass_len-1
-    do j=11, 30
+    do j=pass_start, pass_start+pass_len-1
       i = j
-!     i = pass_start+j - len(seed)
-      do
-        if (i<=len(seed)) exit
-        i = parent_pos(i)
+      do c = 1,10
+        if (i<=2*len(seed)) exit
+        i = parent_pos(i, len(seed))
       end do
-      print *, j, '-> ', i
+      print *, j, '->',i
     end do
 
 
   end subroutine day2608
 
 
-  pure function parent_pos(n) result(prev_n)
+  function parent_pos(n, seed_len) result(prev_n)
     integer(I8), intent(in) :: n
+    integer, intent(in) :: seed_len
     integer(I8) :: prev_n
 
     integer(I8) :: igen, ioffset, tmp(2)
 
-    tmp = sum2n(n)
+    tmp = sum2n(n-seed_len)
     igen = tmp(1)
     ioffset = tmp(2)
-    prev_n = igen + igen-ioffset-1
+    prev_n = seed_len+igen+ioffset
   end function
 
 
@@ -53,12 +53,13 @@ contains
     i = 1
     do
       asnow = as_sum(i)
-      if (asnow > as) exit
+      if (asnow >= as) exit
       aslast = asnow
       i = i+1
     end do
-    sum2n(1) = i-1
+    sum2n(1) = i
     sum2n(2) = as - aslast
+    sum2n(2) = sum2n(1) - sum2n(2) ! reverse
   end function
 
 
