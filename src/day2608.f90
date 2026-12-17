@@ -1,76 +1,110 @@
 module day2608_mod
-  use iso_fortran_env, only : I8 => int64
+  use iso_fortran_env, only : I8 => int64, DP => real64
   use parse_mod, only : string_t, read_strings, split
   implicit none
-
+  integer(I8), parameter :: OFFSET=100000000000000_I8
 contains
   subroutine day2608(file)
     character(len=*), intent(in) :: file
 
-    character(len=:), allocatable :: seed
+    character(len=:), allocatable :: seed, ans1, ans2
     integer(I8) :: pass_start, pass_len
 
-    integer(i8) :: i, j, c
-
     call read_from_input(file, seed, pass_start, pass_len)
-    print '("Problem: ",a," with ",i0," and ",i0)', seed, pass_start, pass_len
+!   print '("Problem: ",a," with ",i0," and ",i0)', seed, pass_start, pass_len
+    allocate(character(len=pass_len) :: ans1, ans2)
 
-   !do j=0, pass_len-1
-    do j=pass_start, pass_start+pass_len-1
-      i = j
-      do c = 1,10
-        if (i<=2*len(seed)) exit
-        i = parent_pos(i, len(seed))
-      end do
-      print *, j, '->',i
-    end do
+    call solve_part(seed, pass_start, ans1)
+    print '("08 Part 1: ",a,l2)', ans1, ans1=='jgbgqwfjgqnkfwbg'
 
-
+    call solve_part(seed, pass_start+OFFSET, ans2)
+    print '("08 Part 2: ",a,l2)', ans2, ans2=='kfjqgbwnkffwqgbw'
   end subroutine day2608
 
 
-  function parent_pos(n, seed_len) result(prev_n)
-    integer(I8), intent(in) :: n
-    integer, intent(in) :: seed_len
-    integer(I8) :: prev_n
+  pure subroutine solve_part(seed, pass_start, ans)
+    character(len=*), intent(in) :: seed
+    integer(I8), intent(in) :: pass_start
+    character(len=*), intent(out) :: ans
 
-    integer(I8) :: igen, ioffset, tmp(2)
+    integer(I8) :: i, j
 
-    tmp = sum2n(n-seed_len)
-    igen = tmp(1)
-    ioffset = tmp(2)
-    prev_n = seed_len+igen+ioffset
-  end function
-
-
-  pure function sum2n(as)
-    integer(I8), intent(in) :: as
-    integer(I8) :: sum2n(2) ! (1)=n, (2)=how far from n
-
-    integer(I8) :: i, aslast, asnow
-
-    aslast = 0
-    i = 1
-    do
-      asnow = as_sum(i)
-      if (asnow >= as) exit
-      aslast = asnow
-      i = i+1
+    do j=pass_start, pass_start+len(ans)-1
+      i = j
+      do
+        if (i<=len(seed)) exit
+        i = parent_pos(i, len(seed))
+      end do
+      ans(j-pass_start+1:j-pass_start+1) = seed(i:i)
     end do
-    sum2n(1) = i
-    sum2n(2) = as - aslast
-    sum2n(2) = sum2n(1) - sum2n(2) ! reverse
-  end function
+  end subroutine solve_part
 
 
-  pure integer(I8) function as_sum(n)
+  pure function parent_pos(pos, seed_len) result(prev_pos)
+    integer(I8), intent(in) :: pos
+    integer, intent(in) :: seed_len
+    integer(I8) :: prev_pos
+
+    integer(I8) :: irow, icol
+
+    ! Remove "seed_len" to see how many characters were added to the seed
+    call trianglepos(pos-seed_len, irow, icol)
+    ! Our character was added in step "irow"
+    ! This includes characters at positions between  "irow" and "irow+irow-1" 
+    prev_pos = 2*irow-1
+    ! Characters were copied in reverse
+    prev_pos = prev_pos - icol + 1
+  end function parent_pos
+
+
+  pure subroutine trianglepos(n, irow, icol)
+    integer(I8), intent(in) :: n 
+    integer(I8), intent(out) :: irow, icol
+!
+! Trianlge: 1
+!           2  3
+!           4  5  6
+!           7  8  9  10
+! Given a number, return its position in the triangle
+!
+    integer(I8) :: aslast, asnow
+    integer, parameter :: MODE_INTEGER=1, MODE_FAST=2
+    integer, parameter :: MODE=MODE_FAST
+
+    select case(MODE)
+    case(MODE_INTEGER) ! purely integer O(sqrt(N))
+      aslast = 0
+      irow = 1
+      do
+        asnow = sum_integers_to_n(irow)
+        if (asnow >= n) exit
+        aslast = asnow
+        irow = irow+1
+      end do
+      icol = n - aslast
+    case(MODE_FAST) ! O(1)
+      irow = int( sqrt(2.0_DP*real(n, DP)), I8)
+      ! adjust down if overshoot
+      do while (sum_integers_to_n(irow - 1_I8) >= n)
+        irow = irow - 1_I8
+      end do
+      ! adjust up if undershoot
+      do while (sum_integers_to_n(irow) < n)
+        irow = irow + 1_I8
+      end do
+      icol = n - sum_integers_to_n(irow - 1_I8)
+    end select
+  end subroutine trianglepos
+
+
+  pure integer(I8) function sum_integers_to_n(n) result(res)
     integer(I8), intent(in) :: n
 !
 ! Sum of 1, 2, 3, ..., N
 !
-    as_sum = (n + 1_I8) * (n/2_I8)
-    if (mod(n,2_I8)/=0_I8) as_sum = as_sum + (n+1_I8)/2_I8
-  end function as_sum
+    res = (n + 1_I8) * (n/2_I8)
+    if (mod(n,2_I8)/=0_I8) res = res + (n+1_I8)/2_I8
+  end function sum_integers_to_n
 
 
   subroutine read_from_input(file, seed, pass_start, pass_len)

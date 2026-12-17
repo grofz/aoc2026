@@ -9,7 +9,7 @@
     use day2608_mod, only : day2608
     implicit none
 
-    goto 99
+!   goto 99
     01 call day2601('./inp/01/input')
     02 call day2602('./inp/02/input')
     03 call day2603('./inp/03/input')
@@ -18,6 +18,5 @@
     06 call day2606('./inp/06/input')
     07 call day2607('./inp/07/input')
 99 continue
-    call day2608('./inp/08/sample.txt')
     08 call day2608('./inp/08/input')
   end program aoc2026
