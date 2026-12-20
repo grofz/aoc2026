@@ -38,27 +38,19 @@ print *, 'PART 1 FILE ',file
     call do_forced_moves(board, is_valid)
     if (.not. is_valid) error stop 'something went wrong in Part 1'
 
-    print *, 'PART 1 RESULT - JOINS'
-    call monitor(board, 1)
-    print *, 'PART 1 RESULT - HAS WIRE'
-    call monitor(board, 2)
+   !print *, 'PART 1 RESULT - JOINS'
+   !call monitor(board, 1)
+   !print *, 'PART 1 RESULT - HAS WIRE'
+   !call monitor(board, 2)
     print '(i0," unfilled for part 1")', count(board%map==EMPTY)
 
     ans1 = evaluate_map(board)
     print '("09 Part1: ",i0,l2)', ans1, ans1==8037864807_I8
 
     ! Part 2
-    print *, 'wire_segments ', board%wire_segments
     call dfs(board)
-    block
-      integer :: i, j
-      call initialize_wire_id(board)
-      do i=1,board%nrow
-        print '(*(i3,1x))', (board%wire_id(i,j), j=1,board%ncol)
-      end do
-    end block
     ans2 = evaluate_map(board)
-    print '("09 Part2: ",i0,l2)', ans2, ans2==8037864807_I8
+    print '("09 Part2: ",i0,l2)', ans2, ans2==8717485859_I8
   end subroutine day2609
 
 
@@ -80,14 +72,14 @@ print *, 'PART 1 FILE ',file
       call do_forced_moves(current, is_valid)
       call initialize_wire_id(current)
       if (current%wire_segments==1) then
-        print *, 'found solution ?'
-        this = current
-        exit MAINLOOP
-      else if (current%wire_loops) then
-print *, 'premature-self loop ', nstack, current%wire_segments
+        if (count(current%map==EMPTY)==0) then
+          this = current
+          exit MAINLOOP
+        end if
+      end if
+      if (current%wire_loops) then
         cycle MAINLOOP
       else if (.not. is_valid) then
-print *, 'backtracking ', nstack, current%wire_segments
         cycle MAINLOOP
       end if
       moves = generate_valid_moves(current)
@@ -107,8 +99,12 @@ print *, 'backtracking ', nstack, current%wire_segments
     if (size(this)==n) then
       block
         type(board_t), allocatable :: tmp(:)
+        integer :: i
         allocate(tmp(max(1,2*size(this))))
-        tmp(1:n) = this
+        do i=1, n
+          tmp(i) = this(i)
+        end do
+        !tmp(1:n) = this
         call move_alloc(tmp, this)
       end block
     end if
@@ -202,7 +198,6 @@ print *, 'backtracking ', nstack, current%wire_segments
 
     is_valid = .true. ! TODO for now
     do
-!     print '("   Unfilled ",i0," tiles")', count(this%map==EMPTY)
       stage1 = .false.
       stage2 = .false.
       call count_joins(this)
@@ -211,16 +206,13 @@ print *, 'backtracking ', nstack, current%wire_segments
             (count(this%joins, dim=1)<=1 .or. count(this%has_wire, dim=1)>2) &
           ) >0)  then
         is_valid = .false.
-print *, 'is valid is false'
         return
       end if
-!     print '(4x,i0," identified in stage 1")', count(count(this%joins, dim=1)==2)
       call fill_obvious_tiles(this, 1, counter)
       if (.not. is_valid) return
       stage1 = counter/=0 ! did at least one cycle
 
       call count_joins(this)
-!     print '(4x,i0," identified in stage 2")', count(count(this%has_wire,dim=1)==2)
       call fill_obvious_tiles(this, 2, counter)
       if (.not. is_valid) return
       stage2 = counter/=0 ! did at least one cycle
@@ -412,33 +404,62 @@ print *, 'is valid is false'
       if (this%map(i,j)==EMPTY .or. this%map(i,j)==OBSTRUCTION) cycle
       if (this%wire_id(i,j)/=0) cycle
       this%wire_segments = this%wire_segments + 1
-      call walk_and_mark(this, i, j, -1, -1, this%wire_segments)
+      call walk_and_mark(this, i, j, this%wire_segments)
     end do
     end do
   end subroutine initialize_wire_id
 
 
-  recursive subroutine walk_and_mark(this, i, j, prev_i, prev_j, wire_id)
+  subroutine walk_and_mark(this, iroot, jroot, wire_id)
     type(board_t), intent(inout) :: this
-    integer, intent(in) :: i, j, prev_i, prev_j, wire_id
+    integer, intent(in) :: iroot, jroot, wire_id
 
-    integer :: idir, ingb, jngb
+    integer, allocatable :: pos_stack(:,:)
+    integer :: idir, ingb, jngb, nstack, i, j, prev_i, prev_j
 
-    if (this%wire_id(i,j) == wire_id) then
-      this%wire_loops = .true.
-      return
-    end if
-    this%wire_id(i,j) = wire_id
-    do idir=1, 4
-      ingb = i + DIRS(1, idir)
-      jngb = j + DIRS(2, idir)
-      if (ingb==prev_i .and. jngb==prev_j) cycle
-      if (this%map(ingb, jngb)==EMPTY .or. this%map(ingb, jngb)==OBSTRUCTION) cycle
-     !if (this%wire_id(ingb, jngb)==wire_id) cycle
-      if (can_joined_from(this%map(ingb,jngb), idir) .and. &
-          can_joined_from(this%map(i,j), OPP_DIRS(idir))) &
-        call walk_and_mark(this, ingb, jngb, i, j, wire_id)
-    end do
-  end subroutine
+    allocate(pos_stack(4,0))
+    nstack = 0
+    call push_pos(iroot, jroot, -1, -1)
+
+    STACKLOOP: do while(nstack>0)
+      call pop_pos(i, j, prev_i, prev_j)
+      if (this%wire_id(i,j) == wire_id) then
+        this%wire_loops = .true.
+        exit STACKLOOP
+      end if
+      this%wire_id(i,j) = wire_id
+      do idir=1, 4
+        ingb = i + DIRS(1, idir)
+        jngb = j + DIRS(2, idir)
+        if (ingb==prev_i .and. jngb==prev_j) cycle
+        if (this%map(ingb, jngb)==EMPTY .or. this%map(ingb, jngb)==OBSTRUCTION) cycle
+        if (can_joined_from(this%map(ingb,jngb), idir) .and. &
+            can_joined_from(this%map(i,j), OPP_DIRS(idir))) &
+          call push_pos(ingb, jngb, i, j)
+      end do
+    end do STACKLOOP
+    deallocate(pos_stack)
+  contains
+    subroutine pop_pos(ii,jj,kk,mm)
+      integer, intent(out) :: ii, jj, kk, mm
+      ii = pos_stack(1,nstack)
+      jj = pos_stack(2,nstack)
+      kk = pos_stack(3,nstack)
+      mm = pos_stack(4,nstack)
+      nstack = nstack - 1
+    end subroutine
+
+    subroutine push_pos(ii,jj,kk,mm)
+      integer, intent(in) :: ii, jj, kk, mm
+      integer, allocatable :: tmp(:,:)
+      if (size(pos_stack,2)==nstack) then
+        allocate(tmp(4,max(1,2*size(pos_stack,2))))
+        tmp(:,1:nstack) = pos_stack
+        call move_alloc(tmp, pos_stack)
+      end if
+      nstack = nstack + 1
+      pos_stack(:,nstack) = [ii, jj, kk, mm]
+    end subroutine
+  end subroutine walk_and_mark
 
 end module day2609_mod
