@@ -14,7 +14,12 @@ module day2609_mod
     logical, allocatable :: joins(:,:,:)
     logical, allocatable :: has_wire(:,:,:)
     integer, allocatable :: wire_id(:,:)
-    integer :: nrow, ncol, wire_segments
+    integer :: nrow, ncol, wire_segments, max_wire_id
+  end type
+
+  type move_t
+    character(len=1) :: tile
+    integer :: pos(2)
   end type
 
 contains
@@ -22,12 +27,14 @@ contains
     character(len=*), intent(in) :: file
 
     type(board_t) :: board
+    type(move_t), allocatable :: moves(:)
 
     integer(I8) :: ans1, ans2
     logical :: is_valid
 
 print *, 'PART 1 FILE ',file
     call board_read_map(board, file)
+    call initialize_wire_id(board)
     call do_forced_moves(board, is_valid)
     if (.not. is_valid) error stop 'something went wrong in Part 1'
 
@@ -41,15 +48,83 @@ print *, 'PART 1 FILE ',file
     print '("09 Part1: ",i0,l2)', ans1, ans1==8037864807_I8
 
     ! Part 2
-    call initialize_wire_id(board)
-    print *, 'wire_segments ', board%wire_segments
+    print *, 'wire_segments ', board%wire_segments, board%max_wire_id
+    moves = generate_valid_moves(board)
     block
       integer :: i, j
       do i=1,board%nrow
         print '(*(i3,1x))', (board%wire_id(i,j), j=1,board%ncol)
       end do
+      do i=1, size(moves)
+        print *, moves(i)
+      end do
     end block
   end subroutine day2609
+
+
+  function generate_valid_moves(this) result (moves)
+    type(board_t), intent(in) :: this
+    type(move_t), allocatable :: moves(:)
+
+    integer :: i, j, k, m, nmoves
+    character(len=1) :: ngb_tile
+    logical :: valid
+    type(move_t), allocatable :: tmp(:)
+
+    allocate(moves(0))
+    nmoves = 0
+
+    do i=1,this%nrow
+    do j=1,this%ncol
+      if (this%map(i,j)/=EMPTY) cycle
+      if (count(this%has_wire(:,i,j))/=1) cycle
+      LOOP: do m=1, len(WIRE_CATALOG)
+        do k=1,4
+          ! we reqiure our new tile must be joinable from wire's direction
+          if (this%has_wire(k,i,j)) then
+            if (.not. can_joined_from(WIRE_CATALOG(m:m),OPP_DIRS(k))) cycle LOOP
+          end if
+        end do
+        select case (WIRE_CATALOG(m:m))
+        case('-')
+          valid = can_joined_from(this%map(i+DIRS(1,WEST),j+DIRS(2,WEST)),WEST) .and. &
+                  can_joined_from(this%map(i+DIRS(1,EAST),j+DIRS(2,EAST)),EAST)
+        case('|')
+          valid = can_joined_from(this%map(i+DIRS(1,NORTH),j+DIRS(2,NORTH)),NORTH) .and. &
+                  can_joined_from(this%map(i+DIRS(1,SOUTH),j+DIRS(2,SOUTH)),SOUTH)
+        case('7')
+          valid = can_joined_from(this%map(i+DIRS(1,WEST),j+DIRS(2,WEST)),WEST) .and. &
+                  can_joined_from(this%map(i+DIRS(1,SOUTH),j+DIRS(2,SOUTH)),SOUTH)
+        case('J')
+          valid = can_joined_from(this%map(i+DIRS(1,WEST),j+DIRS(2,WEST)),WEST) .and. &
+                  can_joined_from(this%map(i+DIRS(1,NORTH),j+DIRS(2,NORTH)),NORTH)
+        case('L')
+          valid = can_joined_from(this%map(i+DIRS(1,EAST),j+DIRS(2,EAST)),EAST) .and. &
+                  can_joined_from(this%map(i+DIRS(1,NORTH),j+DIRS(2,NORTH)),NORTH)
+        case('F')
+          valid = can_joined_from(this%map(i+DIRS(1,EAST),j+DIRS(2,EAST)),EAST) .and. &
+                  can_joined_from(this%map(i+DIRS(1,SOUTH),j+DIRS(2,SOUTH)),SOUTH)
+        case default
+          error stop 'invalid branch'
+        end select
+        if (.not. valid) cycle LOOP
+
+        ! add the move to the array
+        if (size(moves) <= nmoves) then
+          allocate(tmp(max(1,2*size(moves))))
+          tmp(1:nmoves) = moves
+          call move_alloc(tmp, moves)
+        end if
+        nmoves = nmoves + 1
+        moves(nmoves)%pos = [i, j]
+        moves(nmoves)%tile = WIRE_CATALOG(m:m)
+      end do LOOP
+    end do
+    end do
+    allocate(tmp(nmoves))
+    tmp = moves(1:nmoves)
+    call move_alloc(tmp,moves)
+  end function generate_valid_moves
 
 
   subroutine do_forced_moves(this, is_valid)
@@ -59,7 +134,7 @@ print *, 'PART 1 FILE ',file
     logical :: stage1, stage2
     integer :: i,j, counter
 
-    is_valid = .true. ! TOD for now
+    is_valid = .true. ! TODO for now
     do
       print '("   Unfilled ",i0," tiles")', count(this%map==EMPTY)
       stage1 = .false.
@@ -74,12 +149,14 @@ print *, 'is valid is false'
         return
       end if
       print '(4x,i0," identified in stage 1")', count(count(this%joins, dim=1)==2)
-      call fill_obvious_tiles(this, 1, counter)
+      call fill_obvious_tiles(this, 1, counter, is_valid)
+      if (.not. is_valid) return
       stage1 = counter/=0 ! did at least one cycle
 
       call count_joins(this)
       print '(4x,i0," identified in stage 2")', count(count(this%has_wire,dim=1)==2)
-      call fill_obvious_tiles(this, 2, counter)
+      call fill_obvious_tiles(this, 2, counter, is_valid)
+      if (.not. is_valid) return
       stage2 = counter/=0 ! did at least one cycle
 
       if (.not. (stage1 .or. stage2)) exit
@@ -87,14 +164,16 @@ print *, 'is valid is false'
   end subroutine
 
 
-  subroutine fill_obvious_tiles(this, stage, counter)
+  subroutine fill_obvious_tiles(this, stage, counter, is_valid)
     type(board_t), intent(inout), target :: this
     integer, intent(in) :: stage
     integer, intent(out) :: counter
+    logical, intent(out) :: is_valid
 
     integer :: posr, posc
     logical, pointer :: joins(:)
 
+    is_valid = .true.
     counter = 0
     do posr=1, this%nrow
     do posc=1, this%ncol
@@ -121,11 +200,13 @@ print *, 'is valid is false'
         else
           error stop 'unexpected branch'
         end if
+        call set_wire_id(this,  posr,  posc, is_valid)
       end associate
+      if (.not. is_valid) return
       counter = counter + 1
     end do
     end do
-  end subroutine
+  end subroutine fill_obvious_tiles
 
 
   subroutine monitor(this, stage)
@@ -158,27 +239,44 @@ print *, 'is valid is false'
   end subroutine
 
 
-  subroutine count_joins(this)
+  subroutine count_joins(this, inow, jnow)
     type(board_t), intent(inout) :: this
+    integer, intent(in), optional :: inow, jnow
 
     integer :: idir, i, j, posr, posc
+    integer :: rfrom, rto, cfrom, cto
 
-    this%joins = .false.
-    this%has_wire = .false.
+    if (present(inow) .and. present(jnow)) then
+      rfrom = max(1, inow-1)
+      rto = min(this%nrow, inow+1)
+      cfrom = max(1, jnow-1)
+      cto = min(this%ncol, jnow+1)
+    else
+      rfrom = 1
+      rto = this%nrow
+      cfrom = 1
+      cto = this%ncol
+      this%joins = .false.
+      this%has_wire = .false.
+    end if
+
     do posr=1, this%nrow
     do posc=1, this%ncol
       if (this%map(posr,posc)/=EMPTY) cycle
       do idir=1, size(DIRS,2) 
         i = posr + DIRS(1,idir)
         j = posc + DIRS(2,idir)
-        if (can_joined_from(this%map(i,j), idir)) &
-          this%joins(idir, posr, posc) = .true.
-        if (this%joins(idir, posr, posc) .and. this%map(i,j)/=EMPTY) &
-          this%has_wire(idir,posr,posc) = .true.
+        this%joins(idir, posr, posc) = can_joined_from(this%map(i,j), idir)
+       !if (can_joined_from(this%map(i,j), idir)) &
+       !  this%joins(idir, posr, posc) = .true.
+        this%has_wire(idir,posr,posc) = &
+            (this%joins(idir, posr, posc) .and. this%map(i,j)/=EMPTY)
+       !if (this%joins(idir, posr, posc) .and. this%map(i,j)/=EMPTY) &
+       !  this%has_wire(idir,posr,posc) = .true.
       end do
     end do
     end do
-  end subroutine
+  end subroutine count_joins
 
 
   function can_joined_from(tile, dirin) result(can)
@@ -206,7 +304,7 @@ print *, 'is valid is false'
     case default
       error stop 'invalid tile'
     end select
-  end function
+  end function can_joined_from
 
 
   subroutine board_read_map(this, file)
@@ -249,7 +347,7 @@ print *, 'is valid is false'
         end associate
       end do
     end do
-  end function
+  end function evaluate_map
 
 
   subroutine initialize_wire_id(this)
@@ -257,6 +355,7 @@ print *, 'is valid is false'
 
     integer :: i, j
 
+    this%max_wire_id = 0
     this%wire_segments = 0
     this%wire_id = 0
     do i=1, this%nrow
@@ -264,26 +363,83 @@ print *, 'is valid is false'
       if (this%map(i,j)==EMPTY .or. this%map(i,j)==OBSTRUCTION) cycle
       if (this%wire_id(i,j)/=0) cycle
       this%wire_segments = this%wire_segments + 1
-      call walk_and_mark(this, i, j)
+      this%max_wire_id = this%max_wire_id + 1
+      call walk_and_mark(this, i, j, this%max_wire_id)
     end do
     end do
-  end subroutine
+  end subroutine initialize_wire_id
 
-  recursive subroutine walk_and_mark(this, i, j)
+
+  subroutine set_wire_id(this, i, j, no_selfloop)
     type(board_t), intent(inout) :: this
     integer, intent(in) :: i, j
+    logical, intent(out) :: no_selfloop
+!
+! A wire has been placed at postion [i,j]. Look around and assign the
+! wire its id
+!
+    integer :: k
+    no_selfloop = .true.
+
+    select case (count(this%has_wire(:,i,j)))
+    case(0) ! no wires around
+      this%max_wire_id = this%max_wire_id + 1
+      this%wire_segments = this%wire_segments + 1
+      this%wire_id(i,j) = this%max_wire_id
+    case(1) ! just one wire, inherit its id
+      do k=1,4
+        if (.not. this%has_wire(k,i,j)) cycle 
+        this%wire_id(i,j) = this%wire_id(i+DIRS(1,k), j+DIRS(2,k))
+        exit
+      end do
+      if (k==5) error stop 'inconsitency'
+    case(2) ! joining two wires
+      block
+        integer :: ids(2)
+        ids = 0
+        do k=1,4
+          if (.not. this%has_wire(k,i,j)) cycle
+          if (ids(1)==0) then
+            ids(1) = this%wire_id(i+DIRS(1,k), j+DIRS(2,k))
+          else if (ids(2)==0) then
+            ids(2) = this%wire_id(i+DIRS(1,k), j+DIRS(2,k))
+          else
+            error stop 'inconsistency'
+          end if
+        end do
+        if (any(ids==0)) then
+          error stop 'both ids are zero - inconsistency'
+        else if (ids(1)==ids(2)) then
+          no_selfloop = .false.
+print *, 'self-loop detected '
+          return
+        else
+          call walk_and_mark(this, i, j, minval(ids))
+          this%wire_segments = this%wire_segments - 1
+        end if
+      end block
+    case default
+      error stop 'more than two has_wire'
+    end select
+    call count_joins(this, i, j) ! update joins and has_wire
+  end subroutine set_wire_id
+
+
+  recursive subroutine walk_and_mark(this, i, j, wire_id)
+    type(board_t), intent(inout) :: this
+    integer, intent(in) :: i, j, wire_id
 
     integer :: idir, ingb, jngb
 
-    this%wire_id(i,j) = this%wire_segments
+    this%wire_id(i,j) = wire_id
     do idir=1, 4
       ingb = i + DIRS(1, idir)
       jngb = j + DIRS(2, idir)
       if (this%map(ingb, jngb)==EMPTY .or. this%map(ingb, jngb)==OBSTRUCTION) cycle
-      if (this%wire_id(ingb, jngb)/=0) cycle
+      if (this%wire_id(ingb, jngb)==wire_id) cycle
       if (can_joined_from(this%map(ingb,jngb), idir) .and. &
           can_joined_from(this%map(i,j), OPP_DIRS(idir))) &
-        call walk_and_mark(this, ingb, jngb)
+        call walk_and_mark(this, ingb, jngb, wire_id)
     end do
   end subroutine
 
