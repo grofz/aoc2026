@@ -29,6 +29,8 @@ module day2610_mod
     integer, allocatable :: flatpos_r(:)
     integer :: cost_so_far
   contains
+    procedure, private, pass(old) :: state_assign_state
+    generic :: assignment(=) => state_assign_state
     procedure :: optimistic_cost_estimate
     procedure :: is_target
     procedure :: next_state
@@ -125,7 +127,7 @@ contains
       if (is_known) cycle
 
       do k=1, 4
-        next = current%next_state(k,board)
+        call current%next_state(k, board, next)
         ! reject if worse than the already known solution
         if (next%optimistic_cost_estimate(board) >= sol) cycle
         ! improve the solution if better solution found
@@ -144,9 +146,9 @@ contains
       end do
     end do MAINLOOP
 
-    print '("A* states total       ",i0)', states_processed
-    print '("A* maximum queue size ",i0)', max_states_in_queue
-    print '("A* minimum cost       ",i0)', sol
+    print '("A* - ",i0," states processed, ",i0," maximum queue size")', &
+        states_processed, max_states_in_queue
+    print '("A* minimum cost ",i0)', sol
   end subroutine astar
 
 
@@ -471,19 +473,32 @@ print *, 'robots count ', size(boards(ireg)%pos_r,2)
   end function is_target
 
 
-  pure function next_state(this, k, board) result(next)
+  pure subroutine next_state(this, k, board, next)
     class(state_t), intent(in) :: this
     integer, intent(in) :: k
     type(board_t), intent(in) :: board
-    type(state_t) :: next
+    type(state_t), intent(inout) :: next
 
     integer :: i
 
-    next%cost_so_far = this%cost_so_far + 1
-    allocate(next%flatpos_r(size(this%flatpos_r)))
+    next = this
+    next%cost_so_far = next%cost_so_far + 1
     do i=1, size(this%flatpos_r)
       next%flatpos_r(i) = board%next(k, this%flatpos_r(i))
     end do
-  end function next_state
+  end subroutine next_state
+
+
+  pure subroutine state_assign_state(new, old)
+    type(state_t), intent(inout) :: new
+    class(state_t), intent(in) :: old
+
+    new%cost_so_far = old%cost_so_far
+    if (allocated(new%flatpos_r)) then
+      if (size(new%flatpos_r)/=size(old%flatpos_r)) deallocate(new%flatpos_r)
+    end if
+    if (.not. allocated(new%flatpos_r)) allocate(new%flatpos_r(size(old%flatpos_r)))
+    new%flatpos_r(1:size(new%flatpos_r)) = old%flatpos_r
+  end subroutine
 
 end module day2610_mod
