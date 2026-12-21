@@ -49,6 +49,7 @@ print *, 'PART 1 FILE ',file
 
     ! Part 2
     call dfs(board)
+    call monitor(board, 1)
     ans2 = evaluate_map(board)
     print '("09 Part2: ",i0,l2)', ans2, ans2==8717485859_I8
   end subroutine day2609
