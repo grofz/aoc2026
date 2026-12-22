@@ -1,5 +1,6 @@
 # compiler, linker and flags
-ffcommon = -Wall -pedantic -std=f2018 -Wextra -Wno-compare-reals -fdefault-real-8 -fdefault-double-8 -cpp -fmax-errors=5
+ffcommon = -Wall -pedantic -std=f2018 -Wextra -Wno-compare-reals -fdefault-real-8 -fdefault-double-8 -cpp -fmax-errors=5 
+#-fmax-stack-var-size=0
 
 #cc = gfortran $(ffcommon) -march=native -O3 -Ofast
 cc = gfortran $(ffcommon) -g -fcheck=all -ffpe-trap=invalid,zero,overflow -DDEBUG
@@ -25,6 +26,8 @@ modobjects = \
              $(dir)/day2607.o \
              $(dir)/day2608.o \
              $(dir)/day2609.o \
+             $(dir)/day2610.o \
+             $(dir)/day2611.o \
 	     $(dir)/parse.o \
 	     $(dir)/pqueue.o
 
